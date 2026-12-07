@@ -129,7 +129,8 @@ async function onMessage(c, m) {
          WHERE reported=$1 AND created_at > now() - interval '24 hours'`, [pid]);
       if (rows[0].n >= AUTO_BAN) await banUser(pid, 'Banyak laporan dari pengguna lain');
       for (const a of ADMINS) api('sendMessage', { chat_id: a,
-        text: `Laporan baru\nDilaporkan: ${pid}\nPelapor: ${c.id}\nAlasan: ${m.reason}\nPelapor berbeda (24 jam): ${rows[0].n}` });
+        text: `Laporan baru\nDilaporkan: ${pid}\nPelapor: ${c.id}\nAlasan: ${m.reason}\nPelapor berbeda (24 jam): ${rows[0].n}`,
+        reply_markup: { inline_keyboard: [[{ text: 'Banned pengguna ini', callback_data: `adm:banid:${pid}` }]] } });
       return send(c, { type: 'toast', text: 'Laporan terkirim' });
     }
   }

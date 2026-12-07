@@ -44,7 +44,11 @@
   function show(v) {
     ['home', 'search', 'call', 'settings'].forEach(x => $('#v-' + x).classList.toggle('active', x === v));
     $('#app').dataset.view = v;
-    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    $$('#tabs button').forEach(b => {
+      const on = b.dataset.v === v;
+      b.classList.toggle('on', on);
+      b.querySelector('i').className = (on ? 'ph-fill' : 'ph') + ' ph-' + b.dataset.i;
+    });
   }
   $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.v));
 
@@ -60,7 +64,8 @@
   function applyMute() {
     local?.getAudioTracks().forEach(t => t.enabled = !muted);
     $('#btnMute').classList.toggle('off', muted);
-    $('#btnMute span').textContent = muted ? 'Mikrofon: Mati' : 'Mikrofon: Aktif';
+    $('#btnMute i').className = 'ph ph-microphone' + (muted ? '-slash' : '');
+    $('#btnMute em').textContent = muted ? 'Dibisukan' : 'Mikrofon';
   }
 
   // Panggilan
@@ -131,7 +136,7 @@
   $('#swNotify').onchange = e => send({ type: 'settings', notify: e.target.checked });
 
   // WebSocket
-  function setConn(on) { $('#conn').classList.toggle('on', on); }
+  function setConn(on) { $('#conn').classList.toggle('on', on); $('#connT').textContent = on ? 'Terhubung' : 'Menyambung'; }
   function connect() {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.onopen = () => send({ type: 'auth', initData });

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<title>Anonymous Call</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<link rel="stylesheet" href="/style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<div id="app" data-view="home">
+  <header>
+    <div class="brand"><i class="ph-fill ph-phone-call"></i><span>Anonymous Call</span></div>
+    <div class="hdr-r"><span id="conn" class="dot" title="Status koneksi"></span>
+      <button id="themeBtn" class="icon-btn" aria-label="Ganti tema"><i class="ph ph-moon"></i></button></div>
+  </header>
+
+  <main>
+    <section id="v-home" class="view active">
+      <div class="hero"><div class="ring"><i class="ph ph-microphone"></i></div>
+        <h1>Bicara dengan orang baru</h1>
+        <p class="muted">Panggilan suara anonim. Identitas Anda tidak ditampilkan kepada lawan bicara.</p></div>
+      <div class="stats"><div><b class="online">0</b><span>Online</span></div><div><b class="searching">0</b><span>Sedang mencari</span></div></div>
+      <button id="btnStart" class="btn primary lg"><i class="ph ph-magnifying-glass"></i>Mulai mencari</button>
+      <p class="hint"><i class="ph ph-lock-key"></i>Audio dikirim langsung antar perangkat dan tidak direkam.</p>
+    </section>
+
+    <section id="v-search" class="view">
+      <div class="hero"><div class="ring pulse"><i class="ph ph-magnifying-glass"></i></div>
+        <h1>Mencari lawan bicara</h1>
+        <p class="muted"><span class="searching">0</span> pengguna sedang mencari. Mohon tunggu sebentar.</p></div>
+      <button id="btnCancel" class="btn lg"><i class="ph ph-x"></i>Batalkan</button>
+    </section>
+
+    <section id="v-call" class="view" data-s="connecting">
+      <div class="hero"><div class="ring" id="callRing"><i class="ph ph-user-circle"></i></div>
+        <h1 id="callStatus">Menghubungkan</h1>
+        <p id="callTimer" class="timer">00:00</p></div>
+      <div class="controls live-only">
+        <button id="btnMute" class="round" aria-label="Bisukan"><i class="ph ph-microphone"></i></button>
+        <button id="btnEnd" class="round danger" aria-label="Akhiri"><i class="ph ph-phone-disconnect"></i></button>
+        <button id="btnNext" class="round" aria-label="Lawan berikutnya"><i class="ph ph-skip-forward"></i></button>
+      </div>
+      <div class="sub live-only">
+        <button id="btnReport" class="link"><i class="ph ph-flag"></i>Laporkan</button>
+        <button id="btnBlock" class="link"><i class="ph ph-prohibit"></i>Blokir</button>
+      </div>
+      <div class="end-only col">
+        <button id="btnAgain" class="btn primary lg"><i class="ph ph-magnifying-glass"></i>Cari lagi</button>
+        <button id="btnHome" class="btn lg">Kembali</button>
+        <div class="sub"><button id="btnReport2" class="link"><i class="ph ph-flag"></i>Laporkan</button>
+        <button id="btnBlock2" class="link"><i class="ph ph-prohibit"></i>Blokir</button></div>
+      </div>
+    </section>
+
+    <section id="v-history" class="view top">
+      <h2>Riwayat panggilan</h2>
+      <div class="stats"><div><b id="hCalls">0</b><span>Total panggilan</span></div><div><b id="hMin">0</b><span>Total menit</span></div></div>
+      <ul id="hList" class="list"></ul>
+    </section>
+
+    <section id="v-settings" class="view top">
+      <h2>Pengaturan</h2>
+      <div class="card"><div class="row"><div><b>Tema</b><span class="muted">Tampilan aplikasi</span></div></div>
+        <div class="seg" id="seg"><button data-t="auto">Otomatis</button><button data-t="light">Terang</button><button data-t="dark">Gelap</button></div></div>
+      <div class="card"><div class="row"><div><b>Notifikasi bot</b><span class="muted">Dapatkan pemberitahuan saat ada yang mencari lawan bicara</span></div>
+        <label class="sw"><input type="checkbox" id="swNotify"><i></i></label></div></div>
+      <div class="card rules"><b>Aturan penggunaan</b>
+        <p class="muted">Gunakan bahasa yang sopan. Dilarang melakukan pelecehan, konten seksual, penipuan, atau spam. Pelanggaran dapat menyebabkan akun dibatasi secara permanen. Layanan ini hanya untuk pengguna berusia 18 tahun ke atas.</p></div>
+    </section>
+  </main>
+
+  <nav id="tabs">
+    <button data-v="home" class="on"><i class="ph ph-house"></i><span>Beranda</span></button>
+    <button data-v="history"><i class="ph ph-clock-counter-clockwise"></i><span>Riwayat</span></button>
+    <button data-v="settings"><i class="ph ph-gear"></i><span>Pengaturan</span></button>
+  </nav>
+</div>
+
+<div id="sheet" hidden><div class="backdrop"></div><div class="panel">
+  <b>Laporkan pengguna</b><p class="muted">Pilih alasan laporan. Laporan ditinjau oleh admin.</p>
+  <button data-r="harassment">Pelecehan atau ujaran kasar</button>
+  <button data-r="sexual">Konten seksual</button>
+  <button data-r="spam">Spam atau penipuan</button>
+  <button data-r="other">Lainnya</button>
+  <button id="sheetClose" class="plain">Batal</button></div></div>
+
+<div id="gate"><div class="hero"><div class="ring"><i class="ph ph-warning-circle"></i></div>
+  <h1 id="gateT">Memuat</h1><p class="muted" id="gateP"></p></div></div>
+<div id="toast"></div>
+<audio id="remote" autoplay playsinline></audio>
+<script src="/app.js"></script>
+</body>
+</html>

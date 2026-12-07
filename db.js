@@ -12,43 +12,35 @@ export async function initDb() {
     CREATE TABLE IF NOT EXISTS users (
       id BIGINT PRIMARY KEY, first_name TEXT, username TEXT,
       notify BOOLEAN NOT NULL DEFAULT TRUE,
+      started BOOLEAN NOT NULL DEFAULT FALSE,
       banned BOOLEAN NOT NULL DEFAULT FALSE, ban_reason TEXT,
       last_notified TIMESTAMPTZ,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       last_seen TIMESTAMPTZ NOT NULL DEFAULT now()
     );
-    CREATE TABLE IF NOT EXISTS calls (
-      id SERIAL PRIMARY KEY, a BIGINT NOT NULL, b BIGINT NOT NULL,
-      started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      ended_at TIMESTAMPTZ, duration INT
-    );
-    CREATE TABLE IF NOT EXISTS blocks (
-      user_id BIGINT NOT NULL, blocked_id BIGINT NOT NULL,
-      PRIMARY KEY (user_id, blocked_id)
-    );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS started BOOLEAN NOT NULL DEFAULT FALSE;
+
     CREATE TABLE IF NOT EXISTS reports (
       id SERIAL PRIMARY KEY, reporter BIGINT NOT NULL, reported BIGINT NOT NULL,
-      call_id INT, reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      reason TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
-    CREATE INDEX IF NOT EXISTS calls_a ON calls(a);
-    CREATE INDEX IF NOT EXISTS calls_b ON calls(b);
+    ALTER TABLE reports DROP COLUMN IF EXISTS call_id;
     CREATE INDEX IF NOT EXISTS reports_reported ON reports(reported, created_at);
+
+    -- Riwayat panggilan & fitur blokir sudah dihapus: bersihkan tabel lama agar database tidak membengkak
+    DROP TABLE IF EXISTS calls;
+    DROP TABLE IF EXISTS blocks;
   `);
 }
 
-export async function upsertUser(u) {
+// started=true hanya diberikan saat pengguna benar-benar mengirim pesan ke bot (mis. /start)
+export async function upsertUser(u, started = false) {
   const { rows } = await q(
-    `INSERT INTO users(id, first_name, username) VALUES($1,$2,$3)
-     ON CONFLICT(id) DO UPDATE SET first_name=EXCLUDED.first_name, username=EXCLUDED.username, last_seen=now()
-     RETURNING notify, banned, ban_reason`,
-    [u.id, u.first_name || '', u.username || null]
+    `INSERT INTO users(id, first_name, username, started) VALUES($1,$2,$3,$4)
+     ON CONFLICT(id) DO UPDATE SET first_name=EXCLUDED.first_name, username=EXCLUDED.username,
+       started = users.started OR EXCLUDED.started, last_seen=now()
+     RETURNING notify, started, banned, ban_reason`,
+    [u.id, u.first_name || '', u.username || null, started]
   );
-  return rows[0];
-}
-
-export async function userStats(id) {
-  const { rows } = await q(
-    `SELECT COUNT(*)::int AS calls, COALESCE(SUM(duration),0)::int AS seconds
-     FROM calls WHERE (a=$1 OR b=$1) AND duration IS NOT NULL AND duration > 0`, [id]);
   return rows[0];
 }

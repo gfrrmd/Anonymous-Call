@@ -4,8 +4,8 @@ import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
-import { q, initDb, upsertUser, userStats } from './db.js';
-import { api, startBot, notifySearching, ADMINS } from './bot.js';
+import { q, initDb, upsertUser } from './db.js';
+import { api, initBot, startBot, notifySearching, checkStarted, getBotUsername, ADMINS } from './bot.js';
 
 const BOT_TOKEN = process.env.BOT_TOKEN;
 if (!BOT_TOKEN || !process.env.DATABASE_URL) {
@@ -54,41 +54,28 @@ function dequeue(c) {
   clearTimeout(c.timer);
 }
 
-function finishCall(call) {
-  if (call.done) return;
-  call.done = true;
-  call.dur = call.connectedAt ? Math.round((Date.now() - call.connectedAt) / 1000) : 0;
-  if (call.id) q('UPDATE calls SET ended_at=now(), duration=$2 WHERE id=$1', [call.id, call.dur]).catch(console.error);
-}
-
 function endCall(c) {
   dequeue(c);
   const p = c.partner;
-  if (c.call) finishCall(c.call);
-  if (p) { p.partner = null; p.call = null; p.state = 'idle'; send(p, { type: 'partner_left' }); }
-  c.partner = null; c.call = null; c.state = 'idle';
+  if (p) { p.partner = null; p.state = 'idle'; send(p, { type: 'partner_left' }); }
+  c.partner = null; c.state = 'idle';
 }
 
-async function pair(a, b) {
-  const call = { id: null, connectedAt: null, done: false, dur: 0 };
+// Panggilan tidak disimpan ke database; cukup di memori selama sesi berlangsung
+function pair(a, b) {
   a.state = b.state = 'in_call';
-  a.partner = b; b.partner = a; a.call = b.call = call;
-  a.last = { callId: null, partnerId: b.id };
-  b.last = { callId: null, partnerId: a.id };
+  a.partner = b; b.partner = a;
+  a.last = { partnerId: b.id, reported: false };
+  b.last = { partnerId: a.id, reported: false };
   clearTimeout(a.timer); clearTimeout(b.timer);
   send(a, { type: 'matched', role: 'caller' });
   send(b, { type: 'matched', role: 'callee' });
-  try {
-    const { rows } = await q('INSERT INTO calls(a,b) VALUES($1,$2) RETURNING id', [a.id, b.id]);
-    call.id = rows[0].id; a.last.callId = b.last.callId = call.id;
-    if (call.done) await q('UPDATE calls SET ended_at=now(), duration=$2 WHERE id=$1', [call.id, call.dur]);
-  } catch (e) { console.error(e); }
 }
 
 function search(c) {
   if (c.state !== 'idle' || Date.now() - c.lastSearch < 800) return;
   c.lastSearch = Date.now();
-  const i = queue.findIndex(o => o !== c && !c.blocks.has(o.id) && !o.blocks.has(c.id));
+  const i = queue.findIndex(o => o !== c);
   if (i >= 0) { const [o] = queue.splice(i, 1); return pair(o, c); }
   c.state = 'searching';
   queue.push(c);
@@ -96,7 +83,7 @@ function search(c) {
   // Notifikasi bot hanya dikirim jika masih mencari setelah jeda singkat
   c.timer = setTimeout(() => {
     if (c.state !== 'searching') return;
-    const exclude = [c.id, ...c.blocks];
+    const exclude = [c.id];
     for (const o of clients.values()) if (o.state !== 'idle') exclude.push(o.id); // sedang mencari / dalam panggilan
     notifySearching(exclude, clients.size).catch(console.error);
   }, NOTIFY_DELAY);
@@ -119,31 +106,24 @@ async function onMessage(c, m) {
     case 'search': return search(c);
     case 'cancel': return endCall(c);
     case 'end': return endCall(c);
-    case 'connected':
-      if (c.call && !c.call.connectedAt) c.call.connectedAt = Date.now();
-      return;
     case 'signal':
       if (c.partner && m.data && JSON.stringify(m.data).length < 12000) send(c.partner, { type: 'signal', data: m.data });
       return;
     case 'settings':
       await q('UPDATE users SET notify=$2 WHERE id=$1', [c.id, !!m.notify]);
       return send(c, { type: 'toast', text: m.notify ? 'Notifikasi diaktifkan' : 'Notifikasi dinonaktifkan' });
-    case 'history': {
-      const { rows } = await q(
-        `SELECT started_at, duration FROM calls WHERE (a=$1 OR b=$1) AND duration > 0
-         ORDER BY id DESC LIMIT 20`, [c.id]);
-      return send(c, { type: 'history', items: rows, me: await userStats(c.id) });
+    case 'check_started': {
+      if (Date.now() - c.lastCheck < 3000) return;
+      c.lastCheck = Date.now();
+      const ok = await checkStarted(c.id);
+      if (ok === null) return send(c, { type: 'toast', text: 'Gagal memeriksa, coba lagi' });
+      return send(c, { type: 'started', started: ok });
     }
-    case 'block':
-      if (!c.last) return;
-      await q('INSERT INTO blocks VALUES($1,$2) ON CONFLICT DO NOTHING', [c.id, c.last.partnerId]);
-      c.blocks.add(c.last.partnerId);
-      return send(c, { type: 'toast', text: 'Pengguna diblokir' });
     case 'report': {
       if (!c.last || c.last.reported || !REASONS.includes(m.reason)) return;
       c.last.reported = true;
       const pid = c.last.partnerId;
-      await q('INSERT INTO reports(reporter,reported,call_id,reason) VALUES($1,$2,$3,$4)', [c.id, pid, c.last.callId, m.reason]);
+      await q('INSERT INTO reports(reporter,reported,reason) VALUES($1,$2,$3)', [c.id, pid, m.reason]);
       const { rows } = await q(
         `SELECT COUNT(DISTINCT reporter)::int n FROM reports
          WHERE reported=$1 AND created_at > now() - interval '24 hours'`, [pid]);
@@ -172,14 +152,14 @@ wss.on('connection', ws => {
         if (!user) { ws.send(JSON.stringify({ type: 'error', text: 'Autentikasi Telegram tidak valid. Buka ulang dari bot.' })); return ws.close(); }
         const row = await upsertUser(user);
         if (row.banned) { ws.send(JSON.stringify({ type: 'banned', reason: row.ban_reason })); return ws.close(); }
-        const { rows } = await q('SELECT blocked_id FROM blocks WHERE user_id=$1', [user.id]);
+        // Pengguna lama / yang baru saja menekan Start: verifikasi langsung ke Telegram
+        if (!row.started) row.started = (await checkStarted(user.id)) === true;
         const old = clients.get(user.id);
         if (old) { endCall(old); send(old, { type: 'replaced' }); old.ws.close(); }
-        c = { ws, id: user.id, state: 'idle', partner: null, call: null, last: null, timer: null, lastSearch: 0,
-              blocks: new Set(rows.map(r => Number(r.blocked_id))) };
+        c = { ws, id: user.id, state: 'idle', partner: null, last: null, timer: null, lastSearch: 0, lastCheck: 0 };
         clients.set(c.id, c);
         clearTimeout(authTimer);
-        return send(c, { type: 'ready', ice: ICE, me: { ...(await userStats(c.id)), notify: row.notify } });
+        return send(c, { type: 'ready', ice: ICE, bot: getBotUsername(), me: { notify: row.notify, started: row.started } });
       }
       await onMessage(c, m);
     } catch (e) { console.error('ws error', e); }
@@ -207,5 +187,6 @@ setInterval(() => {
 process.on('unhandledRejection', e => console.error('unhandled', e));
 
 await initDb();
+await initBot();
 server.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
 startBot({ stats: counts, kick }).catch(e => console.error('bot berhenti', e));

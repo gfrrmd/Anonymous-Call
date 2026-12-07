@@ -23,6 +23,12 @@
       <div class="hero"><div class="ring"><i class="ph ph-microphone"></i></div>
         <h1>Bicara dengan orang baru</h1>
         <p class="muted">Panggilan suara anonim. Identitas Anda tidak ditampilkan kepada lawan bicara.</p></div>
+      <div id="startWarn" class="card warn" hidden>
+        <b>Mulai bot terlebih dahulu</b>
+        <p class="muted">Tekan Start di bot agar akun Anda dikenali dan Anda bisa menerima notifikasi saat ada yang mencari lawan bicara.</p>
+        <button id="btnOpenBot" class="btn primary"><i class="ph ph-paper-plane-tilt"></i>Buka bot dan tekan Start</button>
+        <button id="btnCheck" class="btn">Saya sudah Start</button>
+      </div>
       <div class="stats"><div><b class="online">0</b><span>Online</span></div><div><b class="searching">0</b><span>Sedang mencari</span></div></div>
       <button id="btnStart" class="btn primary lg"><i class="ph ph-magnifying-glass"></i>Mulai mencari</button>
       <p class="hint"><i class="ph ph-lock-key"></i>Audio dikirim langsung antar perangkat dan tidak direkam.</p>
@@ -39,27 +45,19 @@
       <div class="hero"><div class="ring" id="callRing"><i class="ph ph-user-circle"></i></div>
         <h1 id="callStatus">Menghubungkan</h1>
         <p id="callTimer" class="timer">00:00</p></div>
-      <div class="controls live-only">
-        <button id="btnMute" class="round" aria-label="Bisukan"><i class="ph ph-microphone"></i></button>
-        <button id="btnEnd" class="round danger" aria-label="Akhiri"><i class="ph ph-phone-disconnect"></i></button>
-        <button id="btnNext" class="round" aria-label="Lawan berikutnya"><i class="ph ph-skip-forward"></i></button>
-      </div>
-      <div class="sub live-only">
-        <button id="btnReport" class="link"><i class="ph ph-flag"></i>Laporkan</button>
-        <button id="btnBlock" class="link"><i class="ph ph-prohibit"></i>Blokir</button>
+      <div class="live-only col">
+        <button id="btnMute" class="btn lg"><i class="ph ph-microphone"></i><span>Mikrofon: Aktif</span></button>
+        <div class="two">
+          <button id="btnEnd" class="btn danger lg"><i class="ph ph-phone-disconnect"></i>Akhiri</button>
+          <button id="btnNext" class="btn lg"><i class="ph ph-skip-forward"></i>Berikutnya</button>
+        </div>
+        <button id="btnReport" class="btn"><i class="ph ph-flag"></i>Laporkan</button>
       </div>
       <div class="end-only col">
         <button id="btnAgain" class="btn primary lg"><i class="ph ph-magnifying-glass"></i>Cari lagi</button>
         <button id="btnHome" class="btn lg">Kembali</button>
-        <div class="sub"><button id="btnReport2" class="link"><i class="ph ph-flag"></i>Laporkan</button>
-        <button id="btnBlock2" class="link"><i class="ph ph-prohibit"></i>Blokir</button></div>
+        <button id="btnReport2" class="btn"><i class="ph ph-flag"></i>Laporkan</button>
       </div>
-    </section>
-
-    <section id="v-history" class="view top">
-      <h2>Riwayat panggilan</h2>
-      <div class="stats"><div><b id="hCalls">0</b><span>Total panggilan</span></div><div><b id="hMin">0</b><span>Total menit</span></div></div>
-      <ul id="hList" class="list"></ul>
     </section>
 
     <section id="v-settings" class="view top">
@@ -75,7 +73,6 @@
 
   <nav id="tabs">
     <button data-v="home" class="on"><i class="ph ph-house"></i><span>Beranda</span></button>
-    <button data-v="history"><i class="ph ph-clock-counter-clockwise"></i><span>Riwayat</span></button>
     <button data-v="settings"><i class="ph ph-gear"></i><span>Pengaturan</span></button>
   </nav>
 </div>

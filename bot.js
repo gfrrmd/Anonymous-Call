@@ -1,11 +1,21 @@
-import { q, upsertUser, userStats } from './db.js';
+import { q, upsertUser } from './db.js';
 
 const TOKEN = process.env.BOT_TOKEN;
-export const APP_URL = process.env.PUBLIC_URL ||
-  (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
+
+// Satu sumber URL untuk semua tombol (menu, /start, notifikasi): wajib https, tanpa "/" di akhir
+function normalizeUrl(u) {
+  u = (u || '').trim();
+  if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  return u.replace(/\/+$/, '');
+}
+export const APP_URL = normalizeUrl(process.env.PUBLIC_URL || process.env.RAILWAY_PUBLIC_DOMAIN);
 export const ADMINS = (process.env.ADMIN_IDS || '').split(',').map(s => Number(s.trim())).filter(Boolean);
 const COOLDOWN = Number(process.env.NOTIFY_COOLDOWN_SEC || 180);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+let botUsername = '';
+export const getBotUsername = () => botUsername;
 
 export async function api(method, body = {}) {
   try {
@@ -17,6 +27,22 @@ export async function api(method, body = {}) {
 }
 const say = (chat_id, text, extra = {}) => api('sendMessage', { chat_id, text, ...extra });
 
+export async function initBot() {
+  const r = await api('getMe');
+  if (r.ok) botUsername = r.result.username;
+  else console.error('getMe gagal:', r.description);
+  if (!APP_URL) console.error('PUBLIC_URL / RAILWAY_PUBLIC_DOMAIN kosong: tombol Mini App tidak akan berfungsi');
+  else console.log('APP_URL:', APP_URL);
+}
+
+// Cek apakah pengguna sudah menekan Start di bot. true / false, atau null jika gagal dicek.
+export async function checkStarted(id) {
+  const r = await api('sendChatAction', { chat_id: id, action: 'typing' });
+  const ok = r.ok ? true : r.error_code === 403 ? false : null;
+  if (ok !== null) await q('UPDATE users SET started=$2 WHERE id=$1', [id, ok]);
+  return ok;
+}
+
 const keyboard = notify => ({
   inline_keyboard: [
     [{ text: 'Buka Anonymous Call', web_app: { url: APP_URL } }],
@@ -24,11 +50,11 @@ const keyboard = notify => ({
   ]
 });
 
-// Kirim notifikasi ke pengguna yang TIDAK sedang di dalam panggilan / mencari (exclude)
+// Kirim notifikasi ke pengguna yang sudah Start dan TIDAK sedang di dalam panggilan / mencari (exclude)
 export async function notifySearching(exclude, online) {
   const { rows } = await q(
     `SELECT id FROM users
-     WHERE notify AND NOT banned AND id <> ALL($1::bigint[])
+     WHERE notify AND started AND NOT banned AND id <> ALL($1::bigint[])
        AND (last_notified IS NULL OR last_notified < now() - make_interval(secs => $2))
      LIMIT 2000`, [exclude, COOLDOWN]);
   for (const { id } of rows) {
@@ -36,7 +62,11 @@ export async function notifySearching(exclude, online) {
       `Ada pengguna yang sedang mencari lawan bicara.\nPengguna online saat ini: ${online}.`,
       { reply_markup: { inline_keyboard: [[{ text: 'Terima Panggilan', web_app: { url: APP_URL } }]] } });
     if (r.ok) await q('UPDATE users SET last_notified=now() WHERE id=$1', [id]);
-    else if (r.error_code === 403) await q('UPDATE users SET notify=false WHERE id=$1', [id]);
+    else {
+      console.error('notif gagal', id, r.error_code, r.description);
+      // 403 = bot diblokir / belum di-start: tandai agar website menampilkan peringatan lagi
+      if (r.error_code === 403) await q('UPDATE users SET started=false WHERE id=$1', [id]);
+    }
     await sleep(50);
   }
 }
@@ -61,24 +91,21 @@ async function handle(u, ctx) {
   const id = m.from.id;
   const isAdmin = ADMINS.includes(id);
 
+  // Pesan apa pun dari chat pribadi berarti pengguna sudah memulai bot
+  const row = await upsertUser(m.from, true);
+
   if (cmd === '/start' || cmd === '/help') {
-    const row = await upsertUser(m.from);
     if (row.banned) return say(id, 'Akun Anda dibatasi dan tidak dapat menggunakan layanan ini.');
     return say(id,
       'Anonymous Call\n\nTerhubung dengan orang asing lewat panggilan suara. Identitas Anda tidak pernah ditampilkan kepada lawan bicara.\n\n' +
-      'Perintah:\n/start - Buka aplikasi\n/stats - Statistik panggilan Anda\n/notif on|off - Atur notifikasi pencarian\n/help - Bantuan',
+      'Perintah:\n/start - Buka aplikasi\n/notif on|off - Atur notifikasi pencarian\n/help - Bantuan',
       { reply_markup: keyboard(row.notify) });
   }
   if (cmd === '/notif') {
     const on = arg.toLowerCase() === 'on';
     if (!['on', 'off'].includes(arg.toLowerCase())) return say(id, 'Gunakan: /notif on atau /notif off');
-    await upsertUser(m.from);
     await q('UPDATE users SET notify=$2 WHERE id=$1', [id, on]);
     return say(id, on ? 'Notifikasi pencarian diaktifkan.' : 'Notifikasi pencarian dinonaktifkan.');
-  }
-  if (cmd === '/stats') {
-    const s = await userStats(id);
-    return say(id, `Statistik Anda\nTotal panggilan: ${s.calls}\nTotal durasi: ${Math.floor(s.seconds / 60)} menit`);
   }
   if (!isAdmin) return;
 
@@ -87,9 +114,8 @@ async function handle(u, ctx) {
     const { rows: [t] } = await q(`SELECT
       (SELECT COUNT(*) FROM users)::int users,
       (SELECT COUNT(*) FROM users WHERE banned)::int banned,
-      (SELECT COUNT(*) FROM calls WHERE started_at > now() - interval '24 hours')::int calls24,
       (SELECT COUNT(*) FROM reports WHERE created_at > now() - interval '24 hours')::int reports24`);
-    return say(id, `Panel Admin\nOnline: ${c.online}\nMencari: ${c.searching}\nTotal pengguna: ${t.users}\nDibanned: ${t.banned}\nPanggilan 24 jam: ${t.calls24}\nLaporan 24 jam: ${t.reports24}\n\n/ban <id> [alasan]\n/unban <id>\n/broadcast <pesan>`);
+    return say(id, `Panel Admin\nOnline: ${c.online}\nMencari: ${c.searching}\nTotal pengguna: ${t.users}\nDibanned: ${t.banned}\nLaporan 24 jam: ${t.reports24}\n\n/ban <id> [alasan]\n/unban <id>\n/broadcast <pesan>`);
   }
   if (cmd === '/ban' || cmd === '/unban') {
     const target = Number(rest[0]);
@@ -105,7 +131,7 @@ async function handle(u, ctx) {
   }
   if (cmd === '/broadcast') {
     if (!arg) return say(id, 'Gunakan: /broadcast <pesan>');
-    const { rows } = await q('SELECT id FROM users WHERE NOT banned');
+    const { rows } = await q('SELECT id FROM users WHERE NOT banned AND started');
     let ok = 0;
     for (const r of rows) { if ((await say(r.id, arg)).ok) ok++; await sleep(50); }
     return say(id, `Broadcast terkirim ke ${ok} dari ${rows.length} pengguna.`);
@@ -117,7 +143,6 @@ export async function startBot(ctx) {
   if (APP_URL) await api('setChatMenuButton', { menu_button: { type: 'web_app', text: 'Anonymous Call', web_app: { url: APP_URL } } });
   await api('setMyCommands', { commands: [
     { command: 'start', description: 'Buka aplikasi' },
-    { command: 'stats', description: 'Statistik panggilan Anda' },
     { command: 'notif', description: 'Atur notifikasi pencarian' },
     { command: 'help', description: 'Bantuan' }
   ]});
